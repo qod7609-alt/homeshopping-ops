@@ -76,7 +76,7 @@ function loadInitialState() {
 
 export default function App() {
   const [state, setState] = useState(loadInitialState);
-  const [session, setSession] = useState(null); // { role: "admin" | "user", userId, name }
+  const [session, setSession] = useState(null);
   const [activeTab, setActiveTab] = useState("settlement");
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
 
@@ -196,6 +196,44 @@ export default function App() {
   const handleAddProduct = (newProduct) => {
     if (!isAdmin) return;
     setState((prev) => ({ ...prev, products: [newProduct, ...prev.products] }));
+  };
+
+  const handleUpdateProduct = (productId, updatedFields) => {
+    if (!isAdmin) return;
+    setState((prev) => {
+      const target = prev.products.find((p) => p.id === productId);
+      const oldCode = target?.productCode;
+      const newCode = updatedFields.productCode;
+
+      return {
+        ...prev,
+        products: prev.products.map((p) =>
+          p.id === productId ? { ...p, ...updatedFields } : p
+        ),
+        mappings:
+          oldCode && newCode && oldCode !== newCode
+            ? prev.mappings.map((m) =>
+                m.mappedProductCode === oldCode
+                  ? { ...m, mappedProductCode: newCode }
+                  : m
+              )
+            : prev.mappings,
+        settlements:
+          oldCode && newCode && oldCode !== newCode
+            ? prev.settlements.map((s) =>
+                s.productCode === oldCode
+                  ? {
+                      ...s,
+                      productCode: newCode,
+                      brand: updatedFields.brand || s.brand,
+                      productName: updatedFields.model || s.productName,
+                      colorName: updatedFields.color || s.colorName,
+                    }
+                  : s
+              )
+            : prev.settlements,
+      };
+    });
   };
 
   const handleAddPriceRevision = (productId, revision) => {
@@ -377,6 +415,7 @@ export default function App() {
           <MasterProductTab
             products={state.products}
             onAddProduct={handleAddProduct}
+            onUpdateProduct={handleUpdateProduct}
             onAddPriceRevision={handleAddPriceRevision}
             onDeleteProduct={handleDeleteProduct}
             broadcasters={state.broadcasters}
