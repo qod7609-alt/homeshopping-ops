@@ -5,6 +5,7 @@ export default function LiveSimulatorTab({
   liveRecords = [],
   broadcasters = [],
   products = [],
+  isAdmin = true,
 }) {
   const [broadcaster, setBroadcaster] = useState(broadcasters[0] || "CJ홈쇼핑");
   const [contractType, setContractType] = useState("정액");
@@ -23,7 +24,7 @@ export default function LiveSimulatorTab({
     [products, productCode]
   );
 
-  const unitCost = Number(selectedProduct?.costPrice) || 28000;
+  const unitCost = isAdmin ? Number(selectedProduct?.costPrice) || 28000 : 0;
 
   const { historyPool, learnedAvgQty } = useMemo(() => {
     const pool = onlySameBroadcaster
@@ -82,7 +83,7 @@ export default function LiveSimulatorTab({
               라이브 실적 추정 & 정액 방송 BEP 시뮬레이터
             </h2>
             <p className="text-xs text-slate-500">
-              과거 라이브 실적을 기반으로 다음 방송의 예상 손익과 정액 방송 손익분기점(BEP) 달성 확률을 계산합니다.
+              과거 라이브 실적을 기반으로 다음 방송의 예상 매출과 정액 방송 손익분기점(BEP) 달성 확률을 계산합니다.
             </p>
           </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border">
@@ -122,16 +123,17 @@ export default function LiveSimulatorTab({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">대상 상품 (원가 연동)</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">대상 상품</label>
             <select
               value={productCode}
               onChange={(e) => handleProductChange(e.target.value)}
               className="w-full border rounded-lg px-2.5 py-2 text-sm"
             >
-              <option value="">수동 원가 사용 ({unitCost.toLocaleString()}원)</option>
+              <option value="">상품 선택 / 직접 입력</option>
               {products.map((p) => (
                 <option key={p.id} value={p.productCode}>
-                  {p.productCode} - {p.model} (원가 {Number(p.costPrice).toLocaleString()}원)
+                  {p.productCode} - {p.model}
+                  {isAdmin ? ` (원가 ${Number(p.costPrice).toLocaleString()}원)` : ""}
                 </option>
               ))}
             </select>
@@ -225,7 +227,7 @@ export default function LiveSimulatorTab({
             <div className="text-xs font-bold text-amber-900">손익분기점(BEP) 필요 수량</div>
             <div className="text-2xl font-extrabold text-amber-800 mt-1">
               {simResult.bepOrderQty === Infinity
-                ? "달성 불가 (단위마진 음수)"
+                ? "달성 불가"
                 : `${simResult.bepOrderQty.toLocaleString()} 장`}
             </div>
             <div className="text-xs text-amber-700 mt-1">
@@ -240,9 +242,11 @@ export default function LiveSimulatorTab({
                 ? "-"
                 : `${simResult.bepOrderAmount.toLocaleString()} 원`}
             </div>
-            <div className="text-xs text-indigo-700 mt-1">
-              1장 주문당 순공헌이익: {simResult.unitNetContribution.toLocaleString()}원
-            </div>
+            {isAdmin && (
+              <div className="text-xs text-indigo-700 mt-1">
+                1장 주문당 순공헌이익: {simResult.unitNetContribution.toLocaleString()}원
+              </div>
+            )}
           </div>
 
           <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60">
@@ -260,7 +264,11 @@ export default function LiveSimulatorTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
+        <div
+          className={`grid grid-cols-2 ${
+            isAdmin ? "md:grid-cols-4" : "md:grid-cols-2"
+          } gap-3 pt-2`}
+        >
           <div className="p-3 rounded-lg border bg-slate-50">
             <div className="text-[11px] text-slate-500">예상 실매출</div>
             <div className="text-base font-bold text-slate-900">
@@ -273,26 +281,30 @@ export default function LiveSimulatorTab({
               {simResult.simMetrics.commissionFee.toLocaleString()}원
             </div>
           </div>
-          <div className="p-3 rounded-lg border bg-slate-50">
-            <div className="text-[11px] text-slate-500">예상 영업이익</div>
-            <div
-              className={`text-base font-bold ${
-                simResult.simMetrics.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
-              }`}
-            >
-              {simResult.simMetrics.operatingProfit.toLocaleString()}원
-            </div>
-          </div>
-          <div className="p-3 rounded-lg border bg-slate-50">
-            <div className="text-[11px] text-slate-500">예상 공헌이익</div>
-            <div
-              className={`text-base font-extrabold ${
-                simResult.simMetrics.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
-              }`}
-            >
-              {simResult.simMetrics.contributionMargin.toLocaleString()}원
-            </div>
-          </div>
+          {isAdmin && (
+            <>
+              <div className="p-3 rounded-lg border bg-slate-50">
+                <div className="text-[11px] text-slate-500">예상 영업이익</div>
+                <div
+                  className={`text-base font-bold ${
+                    simResult.simMetrics.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
+                  }`}
+                >
+                  {simResult.simMetrics.operatingProfit.toLocaleString()}원
+                </div>
+              </div>
+              <div className="p-3 rounded-lg border bg-slate-50">
+                <div className="text-[11px] text-slate-500">예상 공헌이익</div>
+                <div
+                  className={`text-base font-extrabold ${
+                    simResult.simMetrics.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
+                  }`}
+                >
+                  {simResult.simMetrics.contributionMargin.toLocaleString()}원
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
