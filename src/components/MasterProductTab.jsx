@@ -4,6 +4,7 @@ import { getEffectivePrice } from "../utils/financeCalculator";
 export default function MasterProductTab({
   products = [],
   onAddProduct,
+  onUpdateProduct,
   onAddPriceRevision,
   onDeleteProduct,
   broadcasters = [],
@@ -24,6 +25,18 @@ export default function MasterProductTab({
     note: "최초가",
   });
 
+  // 상품 기본정보 & 이력 수정 상태
+  const [editTargetId, setEditTargetId] = useState(null);
+  const [editForm, setEditForm] = useState({
+    brand: "",
+    productCode: "",
+    model: "",
+    color: "",
+    costPrice: "",
+    priceHistory: [],
+  });
+
+  // 가격조정(신규 단가 이력 추가) 상태
   const [revisionTargetId, setRevisionTargetId] = useState(null);
   const [revisionForm, setRevisionForm] = useState({
     price: "",
@@ -44,6 +57,13 @@ export default function MasterProductTab({
     if (!form.productCode.trim() || !form.model.trim()) {
       return alert("본사 상품코드와 모델명을 입력해 주세요.");
     }
+    const isDuplicate = products.some(
+      (p) => p.productCode.toLowerCase() === form.productCode.trim().toLowerCase()
+    );
+    if (isDuplicate) {
+      return alert("이미 등록된 본사 상품코드입니다. 기존 상품의 [수정] 버튼을 이용해 주세요.");
+    }
+
     const newProduct = {
       id: `prod_${Date.now()}`,
       brand: form.brand.trim(),
@@ -69,6 +89,68 @@ export default function MasterProductTab({
       initialPrice: "",
       note: "최초가",
     });
+  };
+
+  const handleOpenEdit = (product) => {
+    if (editTargetId === product.id) {
+      setEditTargetId(null);
+      return;
+    }
+    setRevisionTargetId(null);
+    setEditTargetId(product.id);
+    setEditForm({
+      brand: product.brand || "",
+      productCode: product.productCode || "",
+      model: product.model || "",
+      color: product.color || "",
+      costPrice: product.costPrice ?? 0,
+      priceHistory: (product.priceHistory || []).map((h) => ({ ...h })),
+    });
+  };
+
+  const handleEditHistoryField = (index, field, value) => {
+    setEditForm((prev) => ({
+      ...prev,
+      priceHistory: prev.priceHistory.map((item, idx) =>
+        idx === index
+          ? { ...item, [field]: field === "price" ? Number(value) || 0 : value }
+          : item
+      ),
+    }));
+  };
+
+  const handleRemoveHistoryItem = (index) => {
+    if (editForm.priceHistory.length <= 1) {
+      return alert("최소 1개 이상의 판매가 이력은 유지되어야 합니다.");
+    }
+    setEditForm((prev) => ({
+      ...prev,
+      priceHistory: prev.priceHistory.filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const handleSaveEdit = (productId) => {
+    if (!editForm.productCode.trim() || !editForm.model.trim()) {
+      return alert("본사 상품코드와 모델명은 비워둘 수 없습니다.");
+    }
+    const duplicate = products.some(
+      (p) =>
+        p.id !== productId &&
+        p.productCode.toLowerCase() === editForm.productCode.trim().toLowerCase()
+    );
+    if (duplicate) {
+      return alert("다른 상품에 이미 사용 중인 본사 상품코드입니다.");
+    }
+
+    onUpdateProduct(productId, {
+      brand: editForm.brand.trim(),
+      productCode: editForm.productCode.trim(),
+      model: editForm.model.trim(),
+      color: editForm.color.trim() || "-",
+      costPrice: Number(editForm.costPrice) || 0,
+      priceHistory: editForm.priceHistory,
+    });
+    setEditTargetId(null);
   };
 
   const handleSaveRevision = (productId) => {
@@ -148,7 +230,7 @@ export default function MasterProductTab({
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <h2 className="text-lg font-bold text-slate-800 mb-1">신규 상품코드 생성</h2>
             <p className="text-xs text-slate-500 mb-4">
-              브랜드, 본사 상품코드, 모델/컬러, 원가 및 최초 판매가(적용일자)를 등록합니다. 가격 인하/조정은 목록의 [가격조정] 버튼으로 일자별 이력을 추가하세요.
+              브랜드, 본사 상품코드, 모델/컬러, 원가 및 최초 판매가(적용일자)를 등록합니다. 잘못 등록한 정보는 아래 목록의 <strong>[수정]</strong> 버튼으로 바로 고칠 수 있습니다.
             </p>
             <form onSubmit={handleCreateProduct} className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div>
@@ -239,7 +321,7 @@ export default function MasterProductTab({
 
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
             <h3 className="text-base font-bold text-slate-800 mb-3">등록된 상품 마스터 및 단가 이력</h3>
-            <table className="w-full text-sm text-left border-collapse min-w-[900px]">
+            <table className="w-full text-sm text-left border-collapse min-w-[960px]">
               <thead>
                 <tr className="border-b bg-slate-50 text-slate-600">
                   <th className="py-2.5 px-3">브랜드</th>
@@ -287,11 +369,22 @@ export default function MasterProductTab({
                             ))}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-center space-x-2 whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-center space-x-1.5 whitespace-nowrap">
                           <button
-                            onClick={() =>
-                              setRevisionTargetId(revisionTargetId === p.id ? null : p.id)
-                            }
+                            onClick={() => handleOpenEdit(p)}
+                            className={`px-2.5 py-1 rounded border text-xs font-semibold ${
+                              editTargetId === p.id
+                                ? "bg-blue-600 text-white border-blue-600"
+                                : "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                            }`}
+                          >
+                            수정
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEditTargetId(null);
+                              setRevisionTargetId(revisionTargetId === p.id ? null : p.id);
+                            }}
                             className="px-2.5 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 text-xs font-semibold"
                           >
                             가격조정
@@ -304,6 +397,156 @@ export default function MasterProductTab({
                           </button>
                         </td>
                       </tr>
+
+                      {editTargetId === p.id && (
+                        <tr className="bg-blue-50/70 border-b">
+                          <td colSpan="7" className="p-4 space-y-3">
+                            <div className="flex justify-between items-center">
+                              <span className="text-xs font-bold text-blue-900">
+                                [{p.productCode}] 상품 기본정보 및 단가 이력 수정
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setEditTargetId(null)}
+                                className="text-xs text-slate-500 hover:text-slate-800 font-semibold"
+                              >
+                                닫기 ×
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                  브랜드
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editForm.brand}
+                                  onChange={(e) =>
+                                    setEditForm({ ...editForm, brand: e.target.value })
+                                  }
+                                  className="w-full border rounded px-2.5 py-1.5 text-xs bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                  본사 상품코드
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editForm.productCode}
+                                  onChange={(e) =>
+                                    setEditForm({ ...editForm, productCode: e.target.value })
+                                  }
+                                  className="w-full border rounded px-2.5 py-1.5 text-xs font-mono bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                  모델명
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editForm.model}
+                                  onChange={(e) =>
+                                    setEditForm({ ...editForm, model: e.target.value })
+                                  }
+                                  className="w-full border rounded px-2.5 py-1.5 text-xs bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                  컬러명
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editForm.color}
+                                  onChange={(e) =>
+                                    setEditForm({ ...editForm, color: e.target.value })
+                                  }
+                                  className="w-full border rounded px-2.5 py-1.5 text-xs bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                  상품 원가 (원)
+                                </label>
+                                <input
+                                  type="number"
+                                  value={editForm.costPrice}
+                                  onChange={(e) =>
+                                    setEditForm({ ...editForm, costPrice: e.target.value })
+                                  }
+                                  className="w-full border rounded px-2.5 py-1.5 text-xs bg-white"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5 pt-1">
+                              <div className="text-[11px] font-bold text-slate-700">
+                                등록된 판매가 이력 수정 (오입력 정정)
+                              </div>
+                              {editForm.priceHistory.map((h, idx) => (
+                                <div key={idx} className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="date"
+                                    value={h.effectiveDate}
+                                    onChange={(e) =>
+                                      handleEditHistoryField(idx, "effectiveDate", e.target.value)
+                                    }
+                                    className="border rounded px-2 py-1 text-xs bg-white"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={h.price}
+                                    onChange={(e) =>
+                                      handleEditHistoryField(idx, "price", e.target.value)
+                                    }
+                                    className="border rounded px-2 py-1 text-xs bg-white w-32"
+                                    placeholder="판매가 (원)"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={h.note || ""}
+                                    onChange={(e) =>
+                                      handleEditHistoryField(idx, "note", e.target.value)
+                                    }
+                                    className="border rounded px-2 py-1 text-xs bg-white w-44"
+                                    placeholder="구분/사유"
+                                  />
+                                  {editForm.priceHistory.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveHistoryItem(idx)}
+                                      className="text-red-600 hover:underline text-xs font-semibold px-1.5"
+                                    >
+                                      이력 삭제
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditTargetId(null)}
+                                className="px-3 py-1.5 rounded bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                              >
+                                취소
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEdit(p.id)}
+                                className="px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                              >
+                                수정 내용 저장
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+
                       {revisionTargetId === p.id && (
                         <tr className="bg-amber-50/60 border-b">
                           <td colSpan="7" className="p-3">
