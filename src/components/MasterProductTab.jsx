@@ -1,5 +1,40 @@
 import React, { useState } from "react";
+import * as XLSX from "xlsx";
 import { getEffectivePrice } from "../utils/financeCalculator";
+
+const TEMPLATE_HEADERS = [
+  "브랜드",
+  "본사상품코드",
+  "모델명",
+  "컬러명",
+  "상품원가",
+  "최초판매가",
+  "적용일",
+  "비고",
+];
+
+function parseExcelNumber(val, fallback = 0) {
+  if (typeof val === "number") return Number.isFinite(val) ? val : fallback;
+  if (!val && val !== 0) return fallback;
+  const cleaned = String(val).replace(/[,원₩\s]/g, "");
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function formatExcelDate(val, fallback = "2026-01-01") {
+  if (!val) return fallback;
+  if (typeof val === "number") {
+    const utcDays = Math.floor(val - 25569);
+    const d = new Date(utcDays * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim().replace(/\./g, "-").replace(/\//g, "-");
+  const match = str.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) {
+    return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  }
+  return fallback;
+}
 
 export default function MasterProductTab({
   products = [],
@@ -24,6 +59,11 @@ export default function MasterProductTab({
     effectiveDate: "2026-01-01",
     note: "최초가",
   });
+
+  // 엑셀 일괄 등록 상태
+  const [bulkRows, setBulkRows] = useState([]);
+  const [bulkError, setBulkError] = useState("");
+  const [updateExistingOnBulk, setUpdateExistingOnBulk] = useState(true);
 
   // 상품 기본정보 & 이력 수정 상태
   const [editTargetId, setEditTargetId] = useState(null);
@@ -51,6 +91,206 @@ export default function MasterProductTab({
     rawName: "",
     mappedProductCode: "",
   });
+
+  const handleDownloadTemplate = () => {
+    const sampleData = [
+      {
+        브랜드: "VEDI VERO",
+        본사상품코드: "VV2602-BK",
+        모델명: "VV2602",
+        컬러명: "BLACK",
+        상품원가: 29500,
+        최초판매가: 169000,
+        적용일: "2026-01-01",
+        비고: "최초가",
+      },
+      {
+        브랜드: "VEDI VERO",
+        본사상품코드: "VV2602-BR",
+        모델명: "VV2602",
+        컬러명: "BROWN",
+        상품원가: 29500,
+        최초판매가: 169000,
+        적용일: "2026-01-01",
+        비고: "최초가",
+      },
+    ];
+    const worksheet = XLSX.utils.json_to_sheet(sampleData, { header: TEMPLATE_HEADERS });
+    worksheet["!cols"] = [
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 14 },
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "상품등록양식");
+    XLSX.writeFile(workbook, "상품일괄등록_양식.xlsx");
+  };
+
+  const handleBulkFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkError("");
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+      if (!rawRows.length) {
+        setBulkError("엑셀 파일에 등록할 행이 없습니다.");
+        setBulkRows([]);
+        e.target.value = "";
+        return;
+      }
+
+      const seenInFile = new Set();
+
+      const parsed = rawRows.map((row, idx) => {
+        const brand = String(row["브랜드"] || row["brand"] || "VEDI VERO").trim();
+        const productCode = String(
+          row["본사상품코드"] || row["상품코드"] || row["productCode"] || ""
+        ).trim();
+        const model = String(row["모델명"] || row["모델"] || row["model"] || "").trim();
+        const color = String(row["컬러명"] || row["컬러"] || row["color"] || "-").trim() || "-";
+        const costPrice = parseExcelNumber(
+          row["상품원가"] ?? row["원가"] ?? row["costPrice"],
+          0
+        );
+        const initialPrice = parseExcelNumber(
+          row["최초판매가"] ?? row["판매가"] ?? row["initialPrice"],
+          0
+        );
+        const effectiveDate = formatExcelDate(
+          row["적용일"] ?? row["최초가적용일"] ?? row["effectiveDate"],
+          "2026-01-01"
+        );
+        const note = String(row["비고"] || row["note"] || "최초가").trim() || "최초가";
+
+        const lowerCode = productCode.toLowerCase();
+        const duplicateInFile = lowerCode ? seenInFile.has(lowerCode) : false;
+        if (lowerCode) seenInFile.add(lowerCode);
+
+        const existingProduct = products.find(
+          (p) => p.productCode.toLowerCase() === lowerCode
+        );
+
+        let status = "신규등록";
+        let valid = true;
+        let message = "등록 가능";
+
+        if (!productCode || !model) {
+          valid = false;
+          status = "오류";
+          message = "본사상품코드 또는 모델명 누락";
+        } else if (duplicateInFile) {
+          valid = false;
+          status = "중복행";
+          message = "엑셀 내 동일 상품코드 중복";
+        } else if (existingProduct) {
+          status = "기존코드";
+          message = updateExistingOnBulk
+            ? "기존 상품 업데이트 예정"
+            : "기존 코드 존재 (업데이트 꺼짐)";
+        }
+
+        return {
+          rowId: `bulk_${Date.now()}_${idx}`,
+          rowNum: idx + 2,
+          brand,
+          productCode,
+          model,
+          color,
+          costPrice,
+          initialPrice,
+          effectiveDate,
+          note,
+          existingProduct,
+          valid,
+          status,
+          message,
+        };
+      });
+
+      setBulkRows(parsed);
+    } catch (err) {
+      console.error(err);
+      setBulkError("엑셀 파일을 읽는 중 오류가 발생했습니다. 다운로드한 양식 형식을 확인해 주세요.");
+    }
+
+    e.target.value = "";
+  };
+
+  const handleApplyBulkProducts = () => {
+    const actionable = bulkRows.filter((r) => {
+      if (!r.valid) return false;
+      if (r.existingProduct && !updateExistingOnBulk) return false;
+      return true;
+    });
+
+    if (!actionable.length) {
+      return alert("반영할 수 있는 유효한 상품 행이 없습니다.");
+    }
+
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    actionable.forEach((item, idx) => {
+      if (item.existingProduct && updateExistingOnBulk) {
+        const prevHistory = item.existingProduct.priceHistory || [];
+        const hasSameDatePrice = prevHistory.some(
+          (h) =>
+            h.effectiveDate === item.effectiveDate &&
+            Number(h.price) === Number(item.initialPrice)
+        );
+        const nextHistory = hasSameDatePrice
+          ? prevHistory
+          : [
+              ...prevHistory,
+              {
+                price: Number(item.initialPrice) || 0,
+                effectiveDate: item.effectiveDate,
+                note: item.note || "엑셀 반영가",
+              },
+            ];
+
+        onUpdateProduct(item.existingProduct.id, {
+          brand: item.brand,
+          productCode: item.productCode,
+          model: item.model,
+          color: item.color,
+          costPrice: Number(item.costPrice) || 0,
+          priceHistory: nextHistory,
+        });
+        updatedCount += 1;
+      } else if (!item.existingProduct) {
+        onAddProduct({
+          id: `prod_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          brand: item.brand,
+          productCode: item.productCode,
+          model: item.model,
+          color: item.color,
+          costPrice: Number(item.costPrice) || 0,
+          priceHistory: [
+            {
+              price: Number(item.initialPrice) || 0,
+              effectiveDate: item.effectiveDate,
+              note: item.note || "최초가",
+            },
+          ],
+        });
+        addedCount += 1;
+      }
+    });
+
+    alert(`일괄 처리 완료: 신규 ${addedCount}건 등록, 기존 ${updatedCount}건 업데이트`);
+    setBulkRows([]);
+  };
 
   const handleCreateProduct = (e) => {
     e.preventDefault();
@@ -227,8 +467,134 @@ export default function MasterProductTab({
 
       {subTab === "products" && (
         <>
+          {/* 엑셀 양식 다운로드 & 일괄 업로드 */}
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-800">
+                  엑셀 양식 다운로드 & 상품 일괄 등록
+                </h2>
+                <p className="text-xs text-slate-500">
+                  양식을 내려받아 여러 상품을 한 번에 입력한 뒤 엑셀 파일을 업로드하세요. (필수 열: 브랜드, 본사상품코드, 모델명, 컬러명, 상품원가, 최초판매가, 적용일, 비고)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                >
+                  양식 엑셀 다운로드 (.xlsx)
+                </button>
+                <label className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition">
+                  엑셀 파일 업로드
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleBulkFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 bg-slate-50 px-3.5 py-2.5 rounded-lg border border-slate-200">
+              <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={updateExistingOnBulk}
+                  onChange={(e) => setUpdateExistingOnBulk(e.target.checked)}
+                />
+                이미 등록된 본사상품코드와 일치하면 정보/원가/단가 이력 업데이트
+              </label>
+            </div>
+
+            {bulkError && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                {bulkError}
+              </div>
+            )}
+
+            {bulkRows.length > 0 && (
+              <div className="border-t pt-4 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <span className="text-xs font-bold text-slate-800">
+                    업로드 미리보기 ({bulkRows.length}행)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBulkRows([])}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyBulkProducts}
+                      className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                    >
+                      일괄 등록/반영 실행
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto max-h-64 overflow-y-auto border rounded-lg">
+                  <table className="w-full text-xs text-left border-collapse min-w-[850px]">
+                    <thead className="bg-slate-100 text-slate-700 sticky top-0">
+                      <tr>
+                        <th className="py-2 px-2.5">행</th>
+                        <th className="py-2 px-2.5">상태</th>
+                        <th className="py-2 px-2.5">브랜드</th>
+                        <th className="py-2 px-2.5">본사상품코드</th>
+                        <th className="py-2 px-2.5">모델명</th>
+                        <th className="py-2 px-2.5">컬러명</th>
+                        <th className="py-2 px-2.5 text-right">상품원가</th>
+                        <th className="py-2 px-2.5 text-right">최초판매가</th>
+                        <th className="py-2 px-2.5">적용일</th>
+                        <th className="py-2 px-2.5">검증 안내</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bulkRows.map((r) => (
+                        <tr
+                          key={r.rowId}
+                          className={`border-b ${
+                            !r.valid
+                              ? "bg-red-50/70"
+                              : r.existingProduct
+                              ? "bg-amber-50/50"
+                              : "bg-white"
+                          }`}
+                        >
+                          <td className="py-1.5 px-2.5 text-slate-500">{r.rowNum}</td>
+                          <td className="py-1.5 px-2.5 font-bold whitespace-nowrap">
+                            {r.status}
+                          </td>
+                          <td className="py-1.5 px-2.5">{r.brand}</td>
+                          <td className="py-1.5 px-2.5 font-mono font-semibold">{r.productCode}</td>
+                          <td className="py-1.5 px-2.5">{r.model}</td>
+                          <td className="py-1.5 px-2.5">{r.color}</td>
+                          <td className="py-1.5 px-2.5 text-right">
+                            {Number(r.costPrice).toLocaleString()}원
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right">
+                            {Number(r.initialPrice).toLocaleString()}원
+                          </td>
+                          <td className="py-1.5 px-2.5">{r.effectiveDate}</td>
+                          <td className="py-1.5 px-2.5 text-slate-600">{r.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 단건 신규 상품코드 생성 */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 className="text-lg font-bold text-slate-800 mb-1">신규 상품코드 생성</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">신규 상품코드 단건 생성</h2>
             <p className="text-xs text-slate-500 mb-4">
               브랜드, 본사 상품코드, 모델/컬러, 원가 및 최초 판매가(적용일자)를 등록합니다. 잘못 등록한 정보는 아래 목록의 <strong>[수정]</strong> 버튼으로 바로 고칠 수 있습니다.
             </p>
