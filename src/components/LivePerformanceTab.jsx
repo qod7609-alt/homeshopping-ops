@@ -7,6 +7,7 @@ export default function LivePerformanceTab({
   onDeleteLiveRecord,
   broadcasters = [],
   products = [],
+  isAdmin = true,
 }) {
   const [form, setForm] = useState({
     broadcastDate: "2026-11-30",
@@ -32,7 +33,7 @@ export default function LivePerformanceTab({
     [products, form.productCode]
   );
 
-  const unitCost = Number(selectedProduct?.costPrice) || 0;
+  const unitCost = isAdmin ? Number(selectedProduct?.costPrice) || 0 : 0;
 
   const livePreview = useMemo(() => {
     return calculateLiveMetrics({
@@ -65,7 +66,7 @@ export default function LivePerformanceTab({
       hostFee: Number(form.hostFee) || 0,
       adFee: Number(form.adFee) || 0,
       promoFee: Number(form.promoFee) || 0,
-      unitCost,
+      unitCost: isAdmin ? unitCost : 0,
       ...livePreview,
     };
     onAddLiveRecord(record);
@@ -78,7 +79,7 @@ export default function LivePerformanceTab({
           <div>
             <h2 className="text-lg font-bold text-slate-800">라이브 방송 실적 입력 (독립 관리)</h2>
             <p className="text-xs text-slate-500">
-              월마감 정산과 연동되지 않는 별도 라이브 실적 DB입니다. 정액/정율 유형과 전환율을 반영해 영업이익 및 공헌이익을 계산합니다.
+              월마감 정산과 연동되지 않는 별도 라이브 실적 DB입니다. 정액/정율 유형과 전환율을 반영해 실적을 집계합니다.
             </p>
           </div>
           <div className="flex gap-2">
@@ -146,9 +147,7 @@ export default function LivePerformanceTab({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                방송상품 (원가 자동연동)
-              </label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">방송상품</label>
               <select
                 value={form.productCode}
                 onChange={(e) => handleProductSelect(e.target.value)}
@@ -157,7 +156,8 @@ export default function LivePerformanceTab({
                 <option value="">직접 입력 / 미선택</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.productCode}>
-                    {p.productCode} - {p.model} ({Number(p.costPrice).toLocaleString()}원)
+                    {p.productCode} - {p.model}
+                    {isAdmin ? ` (원가 ${Number(p.costPrice).toLocaleString()}원)` : ""}
                   </option>
                 ))}
               </select>
@@ -255,7 +255,11 @@ export default function LivePerformanceTab({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <div
+            className={`grid grid-cols-2 ${
+              isAdmin ? "md:grid-cols-6" : "md:grid-cols-3"
+            } gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200`}
+          >
             <div>
               <div className="text-[11px] text-slate-500">목표 달성률</div>
               <div className="text-base font-bold text-slate-800">
@@ -274,32 +278,36 @@ export default function LivePerformanceTab({
                 {livePreview.commissionFee.toLocaleString()}원
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-slate-500">상품원가 합계</div>
-              <div className="text-base font-bold text-slate-700">
-                {livePreview.totalProductCost.toLocaleString()}원
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-500">영업이익</div>
-              <div
-                className={`text-base font-bold ${
-                  livePreview.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
-                }`}
-              >
-                {livePreview.operatingProfit.toLocaleString()}원
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-500">공헌이익</div>
-              <div
-                className={`text-base font-extrabold ${
-                  livePreview.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
-                }`}
-              >
-                {livePreview.contributionMargin.toLocaleString()}원
-              </div>
-            </div>
+            {isAdmin && (
+              <>
+                <div>
+                  <div className="text-[11px] text-slate-500">상품원가 합계</div>
+                  <div className="text-base font-bold text-slate-700">
+                    {livePreview.totalProductCost.toLocaleString()}원
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">영업이익</div>
+                  <div
+                    className={`text-base font-bold ${
+                      livePreview.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
+                    }`}
+                  >
+                    {livePreview.operatingProfit.toLocaleString()}원
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">공헌이익</div>
+                  <div
+                    className={`text-base font-extrabold ${
+                      livePreview.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
+                    }`}
+                  >
+                    {livePreview.contributionMargin.toLocaleString()}원
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex justify-end">
@@ -317,7 +325,7 @@ export default function LivePerformanceTab({
         <h3 className="text-base font-bold text-slate-800 mb-3">
           누적 라이브 방송 실적 ({liveRecords.length}건)
         </h3>
-        <table className="w-full text-xs text-left border-collapse min-w-[1050px]">
+        <table className="w-full text-xs text-left border-collapse min-w-[850px]">
           <thead>
             <tr className="border-b bg-slate-50 text-slate-600">
               <th className="py-2 px-2.5">일자/시간</th>
@@ -327,9 +335,13 @@ export default function LivePerformanceTab({
               <th className="py-2 px-2.5 text-right">목표/실적(수량)</th>
               <th className="py-2 px-2.5 text-right">달성률</th>
               <th className="py-2 px-2.5 text-right">수수료</th>
-              <th className="py-2 px-2.5 text-right">상품원가</th>
-              <th className="py-2 px-2.5 text-right">영업이익</th>
-              <th className="py-2 px-2.5 text-right">공헌이익</th>
+              {isAdmin && (
+                <>
+                  <th className="py-2 px-2.5 text-right">상품원가</th>
+                  <th className="py-2 px-2.5 text-right">영업이익</th>
+                  <th className="py-2 px-2.5 text-right">공헌이익</th>
+                </>
+              )}
               <th className="py-2 px-2.5 text-center">삭제</th>
             </tr>
           </thead>
@@ -363,23 +375,27 @@ export default function LivePerformanceTab({
                 <td className="py-2 px-2.5 text-right">
                   {Number(r.commissionFee).toLocaleString()}원
                 </td>
-                <td className="py-2 px-2.5 text-right">
-                  {Number(r.totalProductCost).toLocaleString()}원
-                </td>
-                <td
-                  className={`py-2 px-2.5 text-right font-bold ${
-                    r.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
-                  }`}
-                >
-                  {Number(r.operatingProfit).toLocaleString()}원
-                </td>
-                <td
-                  className={`py-2 px-2.5 text-right font-extrabold ${
-                    r.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
-                  }`}
-                >
-                  {Number(r.contributionMargin).toLocaleString()}원
-                </td>
+                {isAdmin && (
+                  <>
+                    <td className="py-2 px-2.5 text-right">
+                      {Number(r.totalProductCost).toLocaleString()}원
+                    </td>
+                    <td
+                      className={`py-2 px-2.5 text-right font-bold ${
+                        r.operatingProfit >= 0 ? "text-blue-700" : "text-red-600"
+                      }`}
+                    >
+                      {Number(r.operatingProfit).toLocaleString()}원
+                    </td>
+                    <td
+                      className={`py-2 px-2.5 text-right font-extrabold ${
+                        r.contributionMargin >= 0 ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {Number(r.contributionMargin).toLocaleString()}원
+                    </td>
+                  </>
+                )}
                 <td className="py-2 px-2.5 text-center">
                   <button
                     onClick={() => onDeleteLiveRecord(r.id)}
@@ -392,7 +408,7 @@ export default function LivePerformanceTab({
             ))}
             {liveRecords.length === 0 && (
               <tr>
-                <td colSpan="11" className="py-6 text-center text-slate-400">
+                <td colSpan={isAdmin ? "11" : "8"} className="py-6 text-center text-slate-400">
                   아직 입력된 라이브 방송 실적이 없습니다.
                 </td>
               </tr>
